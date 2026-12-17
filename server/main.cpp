@@ -52,20 +52,42 @@ int main(int argc, char **argv)
     epoll_event ev;
     ev.data.fd = server.sock;
     ev.events = EPOLLIN | EPOLLET; //  设置边缘触发
-    epoll_ctl(epfd, server.sock, &ev);
+    epoll_ctl(epfd, EPOLL_CTL_ADD, server.sock, &ev);
     epoll_event events[20];         // 满20个事件后返回
+    char buf[1024] = {0};
+    const char *msg = "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nX";   // 确认消息
+    int size = strlen(msg);
+    server.SetBlock(false);         // epoll多路复用：要求socket设置成非阻塞
 
     for (;;)
     {
         // 通过epoll的io多路复用来获取连接client对象
-        int count = epoll_wait(epfd, event, 20, 500);    // 边缘检测
+        int count = epoll_wait(epfd, events, 20, 500);    // 边缘检测，用epfd句柄返回最多20个事件保存到events中，超时事件设为500
         if (count <= 0 ) continue;
         for (int i = 0; i < count; i++)
         {
-            if (event[i].data.fd == server.sock)
+            if (events[i].data.fd == server.sock)   // 监听到有新的连接
             {
-                XTcp client = server.Accept();
+                for (;;)    // 需要循环调用accept获取连接，否则并发情况下会出现连接丢失的情况
+                {
+                    XTcp client = server.Accept();
+                    if (client.sock <= 0) break;
+
+                    ev.data.fd = client.sock;
+                    ev.events = EPOLLIN | EPOLLET;
+                    epoll_ctl(epfd, EPOLL_CTL_ADD, client.sock, &ev);  // 注册
+                }
             }
+            else                                   // 来自client的事件
+            {
+                XTcp client;
+                client.sock = events[i].data.fd;
+                client.Recv(buf, 1024);         // 接受消息
+                client.Send(msg, size);
+                epoll_ctl(epfd, EPOLL_CTL_DEL, client.sock, &ev);
+                client.Close();
+            }
+
         }
 
         /*

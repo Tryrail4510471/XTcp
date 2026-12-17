@@ -132,6 +132,7 @@ bool XTcp::Connect(const char* ip, unsigned short port, int timeoutms)
     return true;
 }
 
+// windows用ioctlsocket，linux用fcntl
 bool XTcp::SetBlock(bool isblock)
 {
     if (sock <= 0) return false;
